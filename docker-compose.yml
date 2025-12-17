@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  diabetes-pred:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: diabetes-prediction-s5e12
+    volumes:
+      - .:/workspace
+      - ~/.kaggle:/root/.kaggle:ro
+    environment:
+      - KAGGLE_USERNAME=${KAGGLE_USERNAME}
+      - KAGGLE_KEY=${KAGGLE_KEY}
+    working_dir: /workspace
+    command: bash
+    stdin_open: true
+    tty: true
+
+  jupyter:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: diabetes-pred-jupyter
+    ports:
+      - "8888:8888"
+    volumes:
+      - .:/workspace
+      - ~/.kaggle:/root/.kaggle:ro
+    environment:
+      - KAGGLE_USERNAME=${KAGGLE_USERNAME}
+      - KAGGLE_KEY=${KAGGLE_KEY}
+    working_dir: /workspace
+    command: jupyter notebook --ip=0.0.0.0 --port=8888 --no-browser --allow-root

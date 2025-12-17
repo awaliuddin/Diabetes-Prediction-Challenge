@@ -1,0 +1,12 @@
+data:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  features_dir: data/features
+
+models:
+  final_dir: models/final
+  artifacts_dir: models/artifacts
+
+outputs:
+  submissions_dir: submissions
+  logs_dir: logs

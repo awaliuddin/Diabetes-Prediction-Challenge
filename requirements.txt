@@ -1,0 +1,41 @@
+# Core ML Libraries
+numpy>=1.24.0
+pandas>=2.0.0
+scikit-learn>=1.3.0,<1.8.0
+
+# Gradient Boosting Models
+xgboost>=2.0.0
+lightgbm>=4.1.0
+catboost>=1.2.0
+
+# Data Visualization
+matplotlib>=3.7.0
+seaborn>=0.12.0
+plotly>=5.17.0
+
+# ML Utilities
+shap>=0.43.0
+optuna>=3.4.0
+imbalanced-learn>=0.11.0,<0.15.0
+
+# Kaggle Integration
+kaggle>=1.5.16
+
+# Configuration & Utils
+pyyaml>=6.0
+python-dotenv>=1.0.0
+tqdm>=4.66.0
+
+# Testing & Quality
+pytest>=7.4.0
+black>=23.0.0
+flake8>=6.1.0
+
+# Experiment Tracking
+mlflow>=2.8.0
+wandb>=0.16.0
+
+# Jupyter
+jupyter>=1.0.0
+notebook>=7.0.0
+ipykernel>=6.25.0

@@ -1,0 +1,18 @@
+data:
+  train_path: data/raw/train.csv
+  test_path: data/raw/test.csv
+
+target:
+  name: diagnosed_diabetes
+  id: id
+
+training:
+  n_splits: 5
+  random_seed: 42
+  models_dir: models/final
+  artifacts_dir: models/artifacts
+  log_path: logs/training.log
+
+prediction:
+  log_path: logs/prediction.log
+  submissions_dir: submissions
