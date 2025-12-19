@@ -7,9 +7,11 @@
 
 **Competition Goal:** Predict the probability that a patient will be diagnosed with diabetes
 
-**Evaluation Metric:** ROC-AUC (Area Under the Receiver Operating Characteristic Curve)
+**Evaluation Metric:** ROC-AUC (Area Under the Receiver Operating Characteristic Curve)  
+* **Why ROC-AUC?**  
+ROC-AUC evaluates how well the model separates patients with diabetes from those without across the full range of predicted probabilities. It is threshold‑independent, making it a strong choice for probability‑based predictions where the goal is to rank patients by risk rather than commit to a single decision boundary.
 
-**Deadline:** December 31, 2025, 11:59 PM UTC
+**Deadline:** See the Kaggle competition page
 
 ---
 
@@ -20,10 +22,11 @@
 ```bash
 # Clone repository
 git clone <your-repo-url>
-cd diabetes-prediction-s5e12
+cd Diabetes-Prediction-Challenge
 
-# Set up Kaggle credentials
-cp ~/.kaggle/kaggle.json .kaggle/
+# Ensure Kaggle API credentials exist on your host at:
+#   ~/.kaggle/kaggle.json
+# (docker-compose mounts ~/.kaggle into the container as /root/.kaggle)
 
 # Build and run Docker container
 make docker-build
@@ -74,18 +77,25 @@ make train
 ## 📁 Project Structure
 
 ```
-diabetes-prediction-s5e12/
+diabetes-prediction-challenge/
 ├── README.md                 # This file
+├── RUNBOOK.md                # Copy/paste run commands
+├── SETUP_GUIDE.md            # Longer setup notes
+├── LICENSE                   # MIT license
 ├── Makefile                  # Automation commands
 ├── Dockerfile                # Docker configuration
 ├── docker-compose.yml        # Multi-container setup
 ├── environment.yml           # Conda environment
 ├── requirements.txt          # Python dependencies
+├── pyproject.toml            # Packaging (editable install)
+├── .flake8                   # Lint config
 ├── .gitignore               # Git ignore patterns
+├── .github/                  # CI (GitHub Actions)
+│   └── workflows/ci.yml
 │
 ├── config/                  # Configuration files
 │   ├── config.yaml          # Model & training config
-│   └── paths.yaml           # Data paths
+│   └── paths.yaml           # Common directories (optional)
 │
 ├── data/                    # Data directory
 │   ├── raw/                 # Raw Kaggle data
@@ -95,13 +105,17 @@ diabetes-prediction-s5e12/
 ├── notebooks/               # Jupyter notebooks
 │   ├── 01_eda.ipynb        # Exploratory analysis
 │   ├── 02_feature_engineering.ipynb
-│   └── 03_model_experiments.ipynb
+│   ├── 03_model_experiments.ipynb
+│   ├── 04_calibration.ipynb # Probability calibration walkthrough
+│   └── 05_external_validation.ipynb # Frozen-model external validation
 │
 ├── src/                     # Source code
+│   ├── config.py            # Config + repo-root path helpers
 │   ├── data/               # Data processing
-│   │   ├── data_loader.py
+│   │   ├── data_loader.py  # CSV loading helpers
 │   │   ├── preprocessor.py
-│   │   └── feature_engineer.py
+│   │   ├── feature_engineer.py
+│   │   └── pipeline.py
 │   ├── models/             # Model implementations
 │   │   ├── xgboost_model.py
 │   │   ├── lightgbm_model.py
@@ -122,7 +136,11 @@ diabetes-prediction-s5e12/
 │
 ├── tests/                 # Unit tests
 │   ├── test_data_loader.py
-│   └── test_models.py
+│   ├── test_feature_engineer.py
+│   ├── test_preprocessor.py
+│   ├── test_pipeline.py
+│   ├── test_models.py
+│   └── test_cross_validation.py
 │
 ├── models/                # Saved models
 │   ├── checkpoints/       # Training checkpoints
@@ -150,9 +168,11 @@ diabetes-prediction-s5e12/
 | `make docker-down` | Stop Docker containers |
 | `make jupyter` | Launch Jupyter notebook server |
 | `make train` | Train all models with CV |
+| `make calibrate` | Fit probability calibration |
 | `make evaluate` | Evaluate model performance |
 | `make predict` | Generate predictions |
 | `make submit` | Create submission file |
+| `make external-validate` | Score on external labeled dataset |
 | `make test` | Run unit tests |
 | `make lint` | Run code linting |
 | `make format` | Format code with black |
@@ -192,27 +212,24 @@ We use a **3-model ensemble** with 5-fold stratified cross-validation:
 ### Feature Engineering
 
 Key engineered features:
-- **BMI categories** (underweight, normal, overweight, obese)
-- **Age-BMI interaction**
-- **Glucose-BMI ratio**
-- **High glucose indicator** (>140 mg/dL)
-- **Composite diabetes risk score**
-- **Polynomial features** (Age², BMI², Glucose²)
+- **BMI**: `bmi_category`, `bmi_squared`, `is_obese`
+- **Age**: `age_squared`, `is_age_45_plus`, `age_bmi_interaction`
+- **Lifestyle**: `activity_minutes_per_day`, `meets_activity_guideline`, `sleep_deviation_from_7h`, `short_sleep`, `high_screen_time`
+- **Blood pressure**: `pulse_pressure`, `mean_arterial_pressure`, `hypertension_flag`, `age_systolic_interaction`
+- **Lipids**: `non_hdl_cholesterol`, `total_hdl_ratio`, `ldl_hdl_ratio`, `triglycerides_hdl_ratio`, `log_triglycerides`
+- **Anthropometrics**: `high_waist_to_hip`, `bmi_waist_ratio_interaction`
+- **Interpretability**: `risk_factor_count` (count of common risk flags)
 
 ---
 
 ## 📊 Expected Dataset Features
 
-Based on typical diabetes datasets, expect features like:
+The S5E12 dataset is already feature-rich. `data/raw/train.csv` includes columns like:
 
-- **Glucose:** Blood glucose level
-- **BMI:** Body Mass Index
-- **Age:** Patient age
-- **BloodPressure:** Blood pressure measurement
-- **Insulin:** Insulin level
-- **SkinThickness:** Triceps skin fold thickness
-- **DiabetesPedigreeFunction:** Genetic diabetes likelihood
-- **Pregnancies:** Number of pregnancies (if applicable)
+- **Vitals & labs**: `bmi`, `waist_to_hip_ratio`, `systolic_bp`, `diastolic_bp`, `heart_rate`, `cholesterol_total`, `hdl_cholesterol`, `ldl_cholesterol`, `triglycerides`
+- **Lifestyle**: `alcohol_consumption_per_week`, `physical_activity_minutes_per_week`, `diet_score`, `sleep_hours_per_day`, `screen_time_hours_per_day`, `smoking_status`
+- **Demographics**: `age`, `gender`, `ethnicity`, `education_level`, `income_level`, `employment_status`
+- **History flags**: `family_history_diabetes`, `hypertension_history`, `cardiovascular_history`
 
 ---
 
@@ -226,6 +243,9 @@ make download
 
 # 2. Train models (includes preprocessing, feature engineering, CV)
 make train
+
+# Quick iteration example (smaller model budgets on a data sample)
+python scripts/train.py --fast --nrows 50000 --n-splits 2
 
 # 3. Generate predictions on test set
 make predict
@@ -244,6 +264,11 @@ make pipeline
 - **Early Stopping:** 50 rounds
 - **SMOTE Resampling:** Applied per fold
 - **Model Checkpointing:** Automatic saving
+
+### How the pipeline avoids leakage
+
+- All preprocessing + feature engineering is **fit inside each CV fold** (`src/evaluation/cross_validation.py`), then reused for that fold’s validation split.
+- The trained fold artifacts (models + transformers + feature columns) are saved into a single `bundle_*.pkl`, which `scripts/predict.py` uses for consistent test-time transformation.
 
 ---
 
@@ -298,6 +323,29 @@ Logs are saved to:
 
 ---
 
+## 🎛️ Probability Calibration
+
+If you care about probabilities you can trust (not just ranking), use the built-in calibration workflow:
+- `CALIBRATION.md` (step-by-step)
+- `notebooks/04_calibration.ipynb` (visual walkthrough)
+- `make calibrate`
+- `python scripts/predict.py --calibrated`
+
+---
+
+## 🌍 External Validation (Optional)
+
+External validation evaluates the frozen Kaggle-trained model on a different labeled dataset to sanity-check
+generalization and probability quality.
+
+- Notebook walkthrough: `notebooks/05_external_validation.ipynb`
+- Repeatable script: `python scripts/external_validate.py --plot`
+
+> Kaggle note: external data usage may be restricted for leaderboard submissions; use this for learning/real-world
+> evaluation unless the rules explicitly allow it.
+
+---
+
 ## 🧪 Testing
 
 ```bash
@@ -318,6 +366,9 @@ make format
 
 # Lint code
 make lint
+
+# If you prefer without activating a venv:
+# PYTHON=.venv/bin/python make lint
 ```
 
 ---
@@ -345,7 +396,7 @@ make lint
    - Weight models by performance
 
 5. **ROC-AUC Optimization**
-   - Focus on probability calibration
+   - Probability calibration (see `CALIBRATION.md`)
    - Use appropriate eval metric
    - Monitor at different thresholds
 
@@ -370,15 +421,14 @@ Feel free to submit issues and enhancement requests!
 
 ## 📄 License
 
-MIT License - see LICENSE file for details
+MIT License - see `LICENSE`
 
 ---
 
 ## 👤 Author
 
-**Next.Gen.AI (nxtg.ai)**
-- Building the first one-person billion-dollar unicorn 🦄
-- Focus: AI/ML, Generative AI, Autonomous Agents
+**NextGen AI (nxtg.ai)**
+- Focus: reproducible ML systems and applied AI
 
 ---
 
@@ -398,4 +448,4 @@ This project demonstrates:
 
 ---
 
-**Good luck in the competition! 🚀**
+**Good luck in the competition!**

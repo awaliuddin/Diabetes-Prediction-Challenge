@@ -1,11 +1,11 @@
 # Kaggle Diabetes Prediction Challenge - Makefile
 
-.PHONY: help setup setup-pip download train evaluate predict submit pipeline clean clean-data clean-models clean-all
+.PHONY: help setup setup-pip download train calibrate evaluate predict submit external-validate pipeline test format lint clean clean-data clean-models clean-all
 
 COMPETITION_NAME = playground-series-s5e12
 PROJECT_NAME = diabetes-prediction-s5e12
 DOCKER_IMAGE = $(PROJECT_NAME):latest
-PYTHON = python3
+PYTHON ?= python
 
 help:
 	@echo "Available commands:"
@@ -18,10 +18,15 @@ help:
 	@echo "  make jupyter       - Launch Jupyter notebook"
 	@echo "  make download      - Download Kaggle competition data"
 	@echo "  make train         - Train models (CV + bundle)"
+	@echo "  make calibrate     - Fit probability calibration"
 	@echo "  make evaluate      - Report OOF ROC-AUC"
 	@echo "  make predict       - Generate predictions"
 	@echo "  make submit        - Create submission CSV"
+	@echo "  make external-validate - Score on external labeled dataset"
 	@echo "  make pipeline      - Run download->train->evaluate->predict->submit"
+	@echo "  make test          - Run unit tests"
+	@echo "  make format        - Auto-format (black)"
+	@echo "  make lint          - Lint (flake8 + black --check)"
 	@echo "  make clean         - Clean python cache and logs"
 
 setup:
@@ -58,6 +63,9 @@ download:
 train:
 	$(PYTHON) scripts/train.py
 
+calibrate:
+	$(PYTHON) scripts/calibrate.py
+
 evaluate:
 	$(PYTHON) scripts/evaluate.py
 
@@ -67,8 +75,21 @@ predict:
 submit:
 	$(PYTHON) scripts/submit.py
 
+external-validate:
+	$(PYTHON) scripts/external_validate.py --plot
+
 pipeline: download train evaluate predict submit
 	@echo "Full pipeline completed"
+
+test:
+	$(PYTHON) -m pytest -q
+
+format:
+	$(PYTHON) -m black src scripts tests
+
+lint:
+	$(PYTHON) -m black --check src scripts tests
+	$(PYTHON) -m flake8 src scripts tests
 
 clean:
 	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true

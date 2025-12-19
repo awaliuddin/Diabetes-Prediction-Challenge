@@ -1,252 +1,93 @@
-"""Training Pipeline for Kaggle Diabetes Prediction Challenge (Playground Series S5E12).
+"""Train models for the Kaggle Diabetes Prediction Challenge (Playground Series S5E12).
 
-Key properties:
-- Leakage-free preprocessing/feature engineering: fit is done inside each CV fold.
-- Inference-safe: each fold stores its own fitted transformers + feature columns.
-- Persisted artifacts: a single pickle "bundle" is saved under models/final/.
+This script produces a single reusable pickle "bundle" containing:
+- per-fold fitted preprocessors + feature engineering state
+- per-fold trained models (XGBoost, LightGBM, CatBoost)
+- out-of-fold predictions + scores
 """
 
 from __future__ import annotations
 
-import logging
+import argparse
 import pickle
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
-import numpy as np
-import pandas as pd
-import yaml
-from catboost import CatBoostClassifier
-from imblearn.over_sampling import SMOTE
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import StratifiedKFold
 
-import lightgbm as lgb
-import xgboost as xgb
-
-from src.data.feature_engineer import FeatureEngineer
-from src.data.pipeline import prepare_features
-from src.data.preprocessor import DataPreprocessor
+from src.config import load_config, resolve_path
+from src.data.data_loader import load_train_df
+from src.evaluation.cross_validation import cross_validate_bundle
 from src.utils.logger import setup_logger
 from src.utils.reproducibility import set_seed
 
 
-CONFIG_PATH = PROJECT_ROOT / "config" / "config.yaml"
 DEFAULT_SEED = 42
 
 
-def load_config() -> dict:
-    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
-
-
-def resolve_path(path: str | Path) -> Path:
-    p = Path(path)
-    if p.is_absolute():
-        return p
-    return PROJECT_ROOT / p
-
-
-def train_xgboost(X_train, y_train, X_val, y_val, seed: int) -> xgb.Booster:
-    params = {
-        "objective": "binary:logistic",
-        "eval_metric": "auc",
-        "max_depth": 6,
-        "learning_rate": 0.05,
-        "subsample": 0.8,
-        "colsample_bytree": 0.8,
-        "random_state": seed,
-        "tree_method": "hist",
-    }
-
-    dtrain = xgb.DMatrix(X_train, label=y_train)
-    dval = xgb.DMatrix(X_val, label=y_val)
-
-    return xgb.train(
-        params,
-        dtrain,
-        num_boost_round=2000,
-        evals=[(dtrain, "train"), (dval, "val")],
-        early_stopping_rounds=50,
-        verbose_eval=100,
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Train CV ensemble and write bundle artifacts.")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="Path to config YAML (default: config/config.yaml).",
     )
-
-
-def train_lightgbm(X_train, y_train, X_val, y_val, seed: int) -> lgb.Booster:
-    params = {
-        "objective": "binary",
-        "metric": "auc",
-        "boosting_type": "gbdt",
-        "num_leaves": 31,
-        "learning_rate": 0.05,
-        "feature_fraction": 0.8,
-        "bagging_fraction": 0.8,
-        "bagging_freq": 5,
-        "random_state": seed,
-        "verbose": -1,
-    }
-
-    train_data = lgb.Dataset(X_train, label=y_train)
-    val_data = lgb.Dataset(X_val, label=y_val, reference=train_data)
-
-    return lgb.train(
-        params,
-        train_data,
-        num_boost_round=2000,
-        valid_sets=[train_data, val_data],
-        callbacks=[lgb.early_stopping(stopping_rounds=50), lgb.log_evaluation(period=100)],
+    parser.add_argument(
+        "--nrows",
+        type=int,
+        default=None,
+        help="Optional row limit for quick experiments/tests.",
     )
-
-
-def train_catboost(X_train, y_train, X_val, y_val, seed: int) -> CatBoostClassifier:
-    model = CatBoostClassifier(
-        iterations=2000,
-        learning_rate=0.05,
-        depth=6,
-        eval_metric="AUC",
-        random_seed=seed,
-        logging_level="Silent",
+    parser.add_argument(
+        "--no-smote",
+        action="store_true",
+        help="Disable SMOTE (useful for debugging or very small datasets).",
     )
-
-    model.fit(
-        X_train,
-        y_train,
-        eval_set=(X_val, y_val),
-        early_stopping_rounds=50,
-        verbose=100,
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Use smaller model budgets for quicker iteration (not for best score).",
     )
-
-    return model
-
-
-def cross_validate_bundle(
-    df: pd.DataFrame,
-    *,
-    id_col: str,
-    target_col: str,
-    n_splits: int,
-    seed: int,
-    logger: logging.Logger,
-) -> Dict[str, Any]:
-    y_all = df[target_col].astype(int)
-
-    skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=seed)
-
-    oof_xgb = np.zeros(len(df), dtype=float)
-    oof_lgb = np.zeros(len(df), dtype=float)
-    oof_cat = np.zeros(len(df), dtype=float)
-
-    folds: List[Dict[str, Any]] = []
-
-    for fold, (train_idx, val_idx) in enumerate(skf.split(df, y_all), start=1):
-        logger.info("\n%s", "=" * 60)
-        logger.info("Fold %d/%d", fold, n_splits)
-        logger.info("%s", "=" * 60)
-
-        df_train = df.iloc[train_idx].reset_index(drop=True)
-        df_val = df.iloc[val_idx].reset_index(drop=True)
-
-        preprocessor = DataPreprocessor()
-        feature_engineer = FeatureEngineer()
-
-        X_train, y_train, _, feature_cols = prepare_features(
-            df_train,
-            preprocessor,
-            feature_engineer,
-            id_col=id_col,
-            target_col=target_col,
-            fit=True,
-        )
-        X_val, y_val, _, _ = prepare_features(
-            df_val,
-            preprocessor,
-            feature_engineer,
-            id_col=id_col,
-            target_col=target_col,
-            feature_columns=feature_cols,
-            fit=False,
-        )
-
-        smote = SMOTE(random_state=seed)
-        X_train_res, y_train_res = smote.fit_resample(X_train, y_train)
-
-        logger.info("Training XGBoost...")
-        xgb_model = train_xgboost(X_train_res, y_train_res, X_val, y_val, seed)
-        xgb_pred = xgb_model.predict(xgb.DMatrix(X_val))
-        xgb_score = roc_auc_score(y_val, xgb_pred)
-
-        logger.info("Training LightGBM...")
-        lgb_model = train_lightgbm(X_train_res, y_train_res, X_val, y_val, seed)
-        lgb_pred = lgb_model.predict(X_val)
-        lgb_score = roc_auc_score(y_val, lgb_pred)
-
-        logger.info("Training CatBoost...")
-        cat_model = train_catboost(X_train_res, y_train_res, X_val, y_val, seed)
-        cat_pred = cat_model.predict(X_val, prediction_type="Probability")[:, 1]
-        cat_score = roc_auc_score(y_val, cat_pred)
-
-        # Assign back into OOF arrays using the original indices
-        oof_xgb[val_idx] = xgb_pred
-        oof_lgb[val_idx] = lgb_pred
-        oof_cat[val_idx] = cat_pred
-
-        logger.info("Fold %d scores: XGB %.6f  LGB %.6f  CAT %.6f", fold, xgb_score, lgb_score, cat_score)
-
-        folds.append(
-            {
-                "fold": fold,
-                "preprocessor": preprocessor,
-                "feature_engineer": feature_engineer,
-                "feature_columns": feature_cols,
-                "models": {"xgboost": xgb_model, "lightgbm": lgb_model, "catboost": cat_model},
-                "scores": {"xgboost": xgb_score, "lightgbm": lgb_score, "catboost": cat_score},
-                "n_train": int(len(train_idx)),
-                "n_val": int(len(val_idx)),
-            }
-        )
-
-    oof_ensemble = (oof_xgb + oof_lgb + oof_cat) / 3.0
-
-    bundle = {
-        "meta": {"n_splits": n_splits, "seed": seed, "id_col": id_col, "target_col": target_col},
-        "folds": folds,
-        "oof": {
-            "y_true": y_all.to_numpy(dtype=float),
-            "preds": {
-                "xgboost": oof_xgb,
-                "lightgbm": oof_lgb,
-                "catboost": oof_cat,
-                "ensemble": oof_ensemble,
-            },
-        },
-    }
-
-    return bundle
+    parser.add_argument(
+        "--n-splits", type=int, default=None, help="Override training.n_splits from config."
+    )
+    parser.add_argument(
+        "--seed", type=int, default=None, help="Override training.random_seed from config."
+    )
+    return parser.parse_args()
 
 
 def main() -> None:
-    config = load_config()
+    args = parse_args()
+    config = load_config(args.config) if args.config else load_config()
 
-    seed = int(config.get("training", {}).get("random_seed", DEFAULT_SEED))
-    n_splits = int(config.get("training", {}).get("n_splits", 5))
+    seed = int(
+        args.seed
+        if args.seed is not None
+        else config.get("training", {}).get("random_seed", DEFAULT_SEED)
+    )
+    n_splits = int(
+        args.n_splits
+        if args.n_splits is not None
+        else config.get("training", {}).get("n_splits", 5)
+    )
 
     train_path = resolve_path(config["data"]["train_path"])
     id_col = config["target"]["id"]
     target_col = config["target"]["name"]
 
     models_dir = resolve_path(config.get("training", {}).get("models_dir", "models/final"))
-    artifacts_dir = resolve_path(config.get("training", {}).get("artifacts_dir", "models/artifacts"))
-
+    artifacts_dir = resolve_path(
+        config.get("training", {}).get("artifacts_dir", "models/artifacts")
+    )
     log_path = resolve_path(config.get("training", {}).get("log_path", "logs/training.log"))
-    logger = setup_logger("training", log_path)
 
+    logger = setup_logger("training", log_path)
     set_seed(seed)
 
     logger.info("Loading training data: %s", train_path)
-    train_df = pd.read_csv(train_path)
+    train_df = load_train_df(train_path, nrows=args.nrows)
 
     if target_col not in train_df.columns:
         raise ValueError(f"Target column '{target_col}' not found in {train_path}")
@@ -255,6 +96,14 @@ def main() -> None:
     logger.info("Target distribution:\n%s", train_df[target_col].value_counts(normalize=True))
 
     logger.info("Starting %d-fold CV...", n_splits)
+    xgb_train_kwargs = None
+    lgb_train_kwargs = None
+    cat_train_kwargs = None
+    if args.fast:
+        xgb_train_kwargs = {"num_boost_round": 300, "early_stopping_rounds": 30, "verbose_eval": 50}
+        lgb_train_kwargs = {"num_boost_round": 500, "early_stopping_rounds": 50, "log_period": 50}
+        cat_train_kwargs = {"iterations": 500, "early_stopping_rounds": 50, "verbose": 50}
+
     bundle = cross_validate_bundle(
         train_df,
         id_col=id_col,
@@ -262,6 +111,10 @@ def main() -> None:
         n_splits=n_splits,
         seed=seed,
         logger=logger,
+        use_smote=not args.no_smote,
+        xgb_train_kwargs=xgb_train_kwargs,
+        lgb_train_kwargs=lgb_train_kwargs,
+        cat_train_kwargs=cat_train_kwargs,
     )
 
     y_true = bundle["oof"]["y_true"]
@@ -279,20 +132,21 @@ def main() -> None:
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     bundle_path = models_dir / f"bundle_{timestamp}.pkl"
+    summary_path = artifacts_dir / f"summary_{timestamp}.pkl"
 
     with open(bundle_path, "wb") as f:
         pickle.dump(bundle, f)
 
-    # Also persist a small JSON-like summary for quick review.
     summary = {
         "bundle": str(bundle_path),
         "meta": bundle["meta"],
         "oof_auc": {name: float(roc_auc_score(y_true, preds[name])) for name in preds},
     }
-    with open(artifacts_dir / f"summary_{timestamp}.pkl", "wb") as f:
+    with open(summary_path, "wb") as f:
         pickle.dump(summary, f)
 
     logger.info("Saved bundle: %s", bundle_path)
+    logger.info("Saved summary: %s", summary_path)
     logger.info("Training completed.")
 
 

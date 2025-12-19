@@ -1,58 +1,92 @@
-"""
-Data Preprocessing for Diabetes Prediction
-"""
+"""Data preprocessing for the Kaggle diabetes dataset."""
+
+from __future__ import annotations
+
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler
 
+
 class DataPreprocessor(BaseEstimator, TransformerMixin):
-    """
-    Preprocess raw data for diabetes prediction
+    """Impute numeric/categorical features and (optionally) scale numeric features.
+
+    Notes:
+    - We fit imputers on the raw fold data.
+    - We fit the scaler after feature engineering so derived numeric features are scaled too.
     """
 
-    def __init__(self):
-        self.scaler = StandardScaler()
-        self.numeric_cols = []
+    def __init__(self, *, id_col: str = "id", target_col: str = "diagnosed_diabetes"):
+        self.id_col = id_col
+        self.target_col = target_col
 
-    def fit(self, X, y=None):
-        """Fit the preprocessor"""
+        self.numeric_cols_: list[str] = []
+        self.categorical_cols_: list[str] = []
+        self.scaled_numeric_cols_: list[str] = []
+
+        self.numeric_imputer_ = SimpleImputer(strategy="median")
+        self.categorical_imputer_ = SimpleImputer(strategy="constant", fill_value="unknown")
+        self.scaler_ = StandardScaler()
+
+    def fit(self, X: pd.DataFrame, y=None):  # noqa: D401
         df = X.copy()
 
-        # Identify numeric columns (excluding id and target)
-        exclude_cols = ['id', 'diagnosed_diabetes']
-        self.numeric_cols = [
-            col for col in df.select_dtypes(include=[np.number]).columns
-            if col not in exclude_cols
+        exclude = {self.id_col, self.target_col}
+        self.numeric_cols_ = [
+            c for c in df.select_dtypes(include=[np.number]).columns.tolist() if c not in exclude
+        ]
+        self.categorical_cols_ = [
+            c for c in df.columns.tolist() if c not in exclude and c not in self.numeric_cols_
         ]
 
-        # Fit scaler on numeric columns
-        if self.numeric_cols:
-            self.scaler.fit(df[self.numeric_cols])
+        if self.numeric_cols_:
+            self.numeric_imputer_.fit(df[self.numeric_cols_])
+
+        if self.categorical_cols_:
+            cat_df = df[self.categorical_cols_].astype("object")
+            cat_df = cat_df.where(cat_df.notna(), np.nan)
+            self.categorical_imputer_.fit(cat_df)
 
         return self
 
-    def transform(self, X):
-        """Transform the data"""
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
         df = X.copy()
 
-        # Handle missing values
-        for col in self.numeric_cols:
-            if df[col].isnull().any():
-                df[col].fillna(df[col].median(), inplace=True)
+        if self.numeric_cols_:
+            df[self.numeric_cols_] = self.numeric_imputer_.transform(df[self.numeric_cols_])
 
-        # Handle outliers (optional - cap at 99th percentile)
-        # for col in self.numeric_cols:
-        #     upper = df[col].quantile(0.99)
-        #     lower = df[col].quantile(0.01)
-        #     df[col] = df[col].clip(lower, upper)
-
-        # Scale numeric features
-        if self.numeric_cols:
-            df[self.numeric_cols] = self.scaler.transform(df[self.numeric_cols])
+        if self.categorical_cols_:
+            cat_df = df[self.categorical_cols_].astype("object")
+            cat_df = cat_df.where(cat_df.notna(), np.nan)
+            cat_values = self.categorical_imputer_.transform(cat_df)
+            df[self.categorical_cols_] = cat_values
 
         return df
 
-    def fit_transform(self, X, y=None):
-        """Fit and transform"""
-        return self.fit(X, y).transform(X)
+    def fit_scaler(self, X: pd.DataFrame) -> "DataPreprocessor":
+        df = X.copy()
+        exclude = {self.id_col, self.target_col}
+        self.scaled_numeric_cols_ = [
+            c for c in df.select_dtypes(include=[np.number]).columns.tolist() if c not in exclude
+        ]
+        if not self.scaled_numeric_cols_:
+            return self
+
+        values = df[self.scaled_numeric_cols_].to_numpy(dtype=float)
+        if not np.isfinite(values).all():
+            raise ValueError("Non-finite values found before scaling.")
+
+        self.scaler_.fit(values)
+        return self
+
+    def scale(self, X: pd.DataFrame) -> pd.DataFrame:
+        df = X.copy()
+        if not self.scaled_numeric_cols_:
+            return df
+
+        values = df[self.scaled_numeric_cols_].to_numpy(dtype=float)
+        if not np.isfinite(values).all():
+            raise ValueError("Non-finite values found before scaling.")
+        df[self.scaled_numeric_cols_] = self.scaler_.transform(values)
+        return df

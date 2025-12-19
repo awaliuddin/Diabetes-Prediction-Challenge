@@ -48,6 +48,10 @@ Unzip into `data/raw/` so `train.csv` and `test.csv` exist.
 
 > Tip: If you see `ModuleNotFoundError: No module named 'src'`, you likely skipped `pip install -e .` (editable install).
 
+Useful flags:
+- Quick iteration: `python scripts/train.py --fast --nrows 50000 --n-splits 2`
+- Disable SMOTE (debugging): `python scripts/train.py --no-smote`
+
 Outputs:
 - `models/final/bundle_*.pkl` (models + per-fold fitted transformers + feature columns)
 - logs in `logs/`
@@ -56,22 +60,53 @@ Outputs:
 
 `python scripts/evaluate.py`
 
-## 6) Predict (test set)
+## 6) Calibrate probabilities (optional, recommended for real-world use)
+
+`python scripts/calibrate.py --method isotonic --targets ensemble --plot`
+
+Outputs:
+- `models/final/bundle_calibrated_*.pkl`
+- calibration plots in `reports/metrics/`
+
+## 7) External validation (optional, learning/real-world)
+
+Evaluate the frozen Kaggle-trained model on an external labeled dataset:
+
+`python scripts/external_validate.py --plot`
+
+If you want to evaluate *calibrated* probabilities, calibrate first, then:
+
+`python scripts/external_validate.py --calibrated --plot`
+
+Outputs:
+- `reports/metrics/external_validation_*.json`
+- `reports/metrics/external_reliability_ensemble_*.png` (if `--plot`)
+
+> Kaggle note: external data usage may be restricted for leaderboard submissions; treat this as learning/real-world
+> evaluation unless the rules explicitly allow it.
+
+## 8) Predict (test set)
 
 `python scripts/predict.py`
+
+Calibrated predictions:
+
+`python scripts/predict.py --calibrated`
 
 Outputs:
 - `submissions/predictions.npy` (latest)
 - `submissions/predictions_*.npy` (timestamped)
+- `submissions/predictions_calibrated.npy` (if `--calibrated`)
+- `submissions/predictions_calibrated_*.npy` (if `--calibrated`)
 
-## 7) Create submission CSV
+## 9) Create submission CSV
 
 `python scripts/submit.py`
 
 Outputs:
 - `submissions/submission_*.csv`
 
-## 8) Submit to Kaggle
+## 10) Submit to Kaggle
 
 `kaggle competitions submit -c playground-series-s5e12 -f submissions/submission_*.csv -m "baseline"`
 
@@ -79,3 +114,4 @@ Outputs:
 
 - The `Makefile` uses Unix tools (`mkdir -p`, `find`, etc.). On Windows, prefer running inside Docker/WSL, or run the Python scripts directly.
 - Training is leakage-free: preprocessing/feature engineering is fit inside each CV fold, then reused for inference via the saved bundle.
+- Quality checks: `make test`, `make lint`, `make format`

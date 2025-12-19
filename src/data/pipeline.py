@@ -1,6 +1,7 @@
 """
 Shared feature preparation utilities for training and inference.
 """
+
 from typing import Optional, Tuple, List
 
 import pandas as pd
@@ -25,12 +26,20 @@ def prepare_features(
     Returns encoded features, target (if present), ids (if present), and the feature column list.
     """
     processed = preprocessor.fit_transform(df) if fit else preprocessor.transform(df)
-    engineered = feature_engineer.fit_transform(processed) if fit else feature_engineer.transform(processed)
+    engineered = (
+        feature_engineer.fit_transform(processed) if fit else feature_engineer.transform(processed)
+    )
 
-    target = engineered[target_col] if target_col and target_col in engineered.columns else None
-    ids = engineered[id_col] if id_col in engineered.columns else None
+    if fit:
+        preprocessor.fit_scaler(engineered)
+    scaled = preprocessor.scale(engineered)
 
-    features = engineered.drop(columns=[c for c in [target_col, id_col] if c in engineered.columns], errors="ignore")
+    target = scaled[target_col] if target_col and target_col in scaled.columns else None
+    ids = scaled[id_col] if id_col in scaled.columns else None
+
+    features = scaled.drop(
+        columns=[c for c in [target_col, id_col] if c in scaled.columns], errors="ignore"
+    )
 
     categorical_cols = features.select_dtypes(include=["object", "category"]).columns.tolist()
     encoded = pd.get_dummies(features, columns=categorical_cols, drop_first=False)

@@ -20,6 +20,9 @@ wheels/
 .installed.cfg
 *.egg
 
+# Pytest
+.pytest_cache/
+
 # Jupyter Notebook
 .ipynb_checkpoints
 *.ipynb_checkpoints/
@@ -60,12 +63,21 @@ logs/*.log
 logs/*.txt
 *.log
 
+# CatBoost
+catboost_info/
+
 # Submissions
 submissions/*.csv
+submissions/*.npy
 
 # OS
 .DS_Store
 Thumbs.db
+*:Zone.Identifier
+
+# Local data experiments (not part of S5E12 pipeline)
+data/diabetes-health-indicators-dataset/
+data/predictions/
 
 # Kaggle
 .kaggle/
@@ -73,3 +85,16 @@ Thumbs.db
 # MLflow
 mlruns/
 mlartifacts/
+
+# Reports (generated artifacts)
+reports/metrics/*.png
+reports/metrics/*.json
+reports/metrics/*.csv
+reports/figures/*.png
+reports/figures/*.json
+reports/figures/*.csv
+!reports/**/.gitkeep
+
+# My Working Artifacts
+.docs/
+*.code-workspace

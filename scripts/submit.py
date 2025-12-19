@@ -1,29 +1,32 @@
-"""Create Kaggle submission file from latest predictions."""
+"""Create a Kaggle submission CSV from the latest saved predictions."""
 
 from __future__ import annotations
 
+import argparse
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
+
+from src.config import load_config, resolve_path
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-CONFIG_PATH = PROJECT_ROOT / "config" / "config.yaml"
-
-
-def resolve_path(path: str | Path) -> Path:
-    p = Path(path)
-    if p.is_absolute():
-        return p
-    return PROJECT_ROOT / p
-
-
-def load_config() -> dict:
-    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Build a submission CSV from predictions.")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="Path to config YAML (default: config/config.yaml).",
+    )
+    parser.add_argument(
+        "--predictions",
+        type=Path,
+        default=None,
+        help="Optional explicit predictions .npy path (defaults to latest in submissions dir).",
+    )
+    return parser.parse_args()
 
 
 def load_latest_predictions(submissions_dir: Path) -> tuple[np.ndarray, Path]:
@@ -39,18 +42,26 @@ def load_latest_predictions(submissions_dir: Path) -> tuple[np.ndarray, Path]:
 
 
 def main() -> Path:
-    config = load_config()
+    args = parse_args()
+    config = load_config(args.config) if args.config else load_config()
 
     test_path = resolve_path(config["data"]["test_path"])
     id_col = config["target"]["id"]
     target_col = config["target"]["name"]
-    submissions_dir = resolve_path(config.get("prediction", {}).get("submissions_dir", "submissions"))
+    submissions_dir = resolve_path(
+        config.get("prediction", {}).get("submissions_dir", "submissions")
+    )
 
     test_df = pd.read_csv(test_path)
     test_ids = test_df[id_col]
 
     submissions_dir.mkdir(parents=True, exist_ok=True)
-    predictions, pred_path = load_latest_predictions(submissions_dir)
+
+    if args.predictions:
+        pred_path = resolve_path(args.predictions)
+        predictions = np.load(pred_path)
+    else:
+        predictions, pred_path = load_latest_predictions(submissions_dir)
 
     submission = pd.DataFrame({id_col: test_ids, target_col: predictions})
 

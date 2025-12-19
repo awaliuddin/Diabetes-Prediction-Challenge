@@ -1,9 +1,10 @@
 """
 Logging configuration
 """
+
 import logging
 from pathlib import Path
-from datetime import datetime
+
 
 def setup_logger(name, log_file=None, level=logging.INFO):
     """
@@ -18,8 +19,7 @@ def setup_logger(name, log_file=None, level=logging.INFO):
         logging.Logger: Configured logger
     """
     formatter = logging.Formatter(
-        '%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-        datefmt='%Y-%m-%d %H:%M:%S'
+        "%(asctime)s - %(name)s - %(levelname)s - %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
     )
 
     logger = logging.getLogger(name)

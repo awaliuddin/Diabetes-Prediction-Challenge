@@ -37,16 +37,9 @@ chmod 600 ~/.kaggle/kaggle.json
 
 #### Step 3: Clone/Create Project
 ```bash
-# Create project directory
-mkdir diabetes-prediction-s5e12
-cd diabetes-prediction-s5e12
-
-# Copy all provided files to this directory:
-# - Dockerfile
-# - docker-compose.yml
-# - Makefile
-# - requirements.txt
-# - All src/ scripts/
+# Clone repository
+git clone <your-repo-url>
+cd Diabetes-Prediction-Challenge
 ```
 
 #### Step 4: Build and Run
@@ -81,7 +74,7 @@ bash Miniconda3-latest-Linux-x86_64.sh
 #### Step 2: Create Environment
 ```bash
 # Navigate to project directory
-cd diabetes-prediction-s5e12
+cd Diabetes-Prediction-Challenge
 
 # Create conda environment from yml
 conda env create -f environment.yml
@@ -128,19 +121,19 @@ make train
 
 #### Step 1: Create Virtual Environment
 ```bash
-# Create project directory
-mkdir diabetes-prediction-s5e12
-cd diabetes-prediction-s5e12
+# Clone repository
+git clone <your-repo-url>
+cd Diabetes-Prediction-Challenge
 
 # Create virtual environment
-python3 -m venv venv
+python3 -m venv .venv
 
 # Activate
 # Linux/Mac:
-source venv/bin/activate
+source .venv/bin/activate
 
 # Windows:
-venv\Scripts\activate
+.venv\Scripts\activate
 ```
 
 #### Step 2: Install Dependencies
@@ -150,6 +143,7 @@ pip install --upgrade pip
 
 # Install requirements
 pip install -r requirements.txt
+pip install -e .
 
 # Verify key packages
 python -c "import xgboost; print(f'XGBoost: {xgboost.__version__}')"
@@ -207,8 +201,8 @@ docker system prune -a
 
 ### Issue: "ModuleNotFoundError"
 ```bash
-# Solution: Reinstall dependencies
-pip install -r requirements.txt --force-reinstall
+# Solution: ensure editable install (imports work for `src.*`)
+pip install -e .
 
 # Or with conda:
 conda env remove -n diabetes-pred-s5e12
@@ -217,10 +211,8 @@ conda env create -f environment.yml
 
 ### Issue: Out of memory during training
 ```bash
-# Solution: Reduce n_splits in cross-validation
-# Edit scripts/train.py:
-# Change: n_splits=5
-# To: n_splits=3
+# Solution: Reduce folds or run a smaller experiment:
+python scripts/train.py --fast --nrows 50000 --n-splits 2
 
 # Or reduce data size for testing
 ```
@@ -238,6 +230,9 @@ make train             # Train models
 make predict           # Generate predictions
 make submit            # Create submission
 make pipeline          # Run full pipeline
+make test              # Run unit tests
+make lint              # Lint (flake8 + black --check)
+make format            # Auto-format (black)
 make clean             # Clean generated files
 ```
 

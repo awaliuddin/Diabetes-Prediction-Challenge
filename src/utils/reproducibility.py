@@ -1,15 +1,18 @@
 """
 Reproducibility utilities for setting random seeds
 """
+
 import os
 import random
 import numpy as np
 
 try:
     import torch
+
     TORCH_AVAILABLE = True
 except ImportError:
     TORCH_AVAILABLE = False
+
 
 def set_seed(seed=42):
     """
@@ -19,7 +22,7 @@ def set_seed(seed=42):
         seed (int): Random seed value
     """
     random.seed(seed)
-    os.environ['PYTHONHASHSEED'] = str(seed)
+    os.environ["PYTHONHASHSEED"] = str(seed)
     np.random.seed(seed)
 
     if TORCH_AVAILABLE:
